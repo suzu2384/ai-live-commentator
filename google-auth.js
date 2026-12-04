@@ -123,7 +123,7 @@
    if(!this.services().length)this.setKeepConnected(false);
    this.save();this.saveTokens();
   }
-  async authorize(names,{force=false}={}){
+  async authorize(names,{force=false,singlePrompt=false}={}){
    const selected=[...new Set(names)];
    if(!selected.length||selected.some(s=>!SCOPES[s]))throw Error('認証対象がありません。');
    if(!valid(this.clientId))throw Error('GitHubのGOOGLE_OAUTH_CLIENT_IDを設定してください。');
@@ -131,21 +131,33 @@
    // Explicit reconnect renews valid tokens too. YouTube must never be skipped.
    const needed=force?selected:selected.filter(service=>!this.token(service));
    if(!needed.length)return [];
-   // A separate user gesture is required for every Google token popup.
-   // In particular, choosing a YouTube Brand Channel does not authorize Drive.
-   if(needed.length>1)throw Error('YouTubeとDriveの再認証は別々に操作してください。');
+   // Initial connections stay incremental. Only an explicit reconnect of already
+   // linked Drive + YouTube may use one visible YouTube chooser followed by a
+   // silent Drive renewal using the remembered Google Account.
+   if(needed.length>1&&!singlePrompt)throw Error('YouTubeとDriveの再認証は別々に操作してください。');
+   const ordered=singlePrompt
+    ? [...needed].sort((a,b)=>a==='youtube'?-1:b==='youtube'?1:0)
+    : needed;
    this.pending=true;const completed=[];
    try{
-    // Brand Channel and Drive must be authorized independently.
-    // A valid connection is reused unless explicitly forced.
-    for(const service of needed){await this.authorizeService(service);completed.push(service);}
+    for(const service of ordered){
+     try{
+      await this.authorizeService(service,{silent:singlePrompt&&service==='drive'});
+      completed.push(service);
+     }catch(error){
+      if(singlePrompt&&service==='drive'&&completed.includes('youtube'))
+       error.message='YouTubeは再接続できましたが、Google Driveは無表示で再接続できませんでした。もう一度「Googleに再接続」を押してDriveを接続してください。 '+error.message;
+      throw error;
+     }
+    }
     return completed;
    }catch(error){
-    if(completed.length)error.message+='（'+completed.map(s=>s==='youtube'?'YouTube':'Drive').join('・')+'への接続は完了しています。）';
+    if(completed.length&&!String(error.message).includes('への接続は完了しています'))
+     error.message+='（'+completed.map(s=>s==='youtube'?'YouTube':'Drive').join('・')+'への接続は完了しています。）';
     throw error;
    }finally{this.pending=false;}
   }
-  authorizeService(service){
+  authorizeService(service,{silent=false}={}){
    const oauth=root.google?.accounts?.oauth2;
    if(!oauth?.initTokenClient)throw Error('Google認証ライブラリを読み込めませんでした。');
    return new Promise((resolve,reject)=>{
@@ -188,8 +200,10 @@
       },
       error_callback:error=>fail(Error(error?.type==='popup_closed'?'Google認証画面を閉じました。':'Googleの認証画面を開けませんでした。ポップアップを許可し、再度接続してください。'))
      });
-     // Select Brand Channel explicitly; a Brand Channel email is not a login hint.
-     client.requestAccessToken({prompt:service==='youtube'||!preferred?'select_account':''});
+     // Brand Channel selection stays explicit. During a combined reconnect only
+     // Drive uses prompt:'' with its remembered account hint, so no second chooser
+     // is shown when Google's existing session can renew the token silently.
+     client.requestAccessToken({prompt:silent?'':service==='youtube'||!preferred?'select_account':''});
     }catch(e){fail(e);}
    });
   }
