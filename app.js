@@ -561,7 +561,7 @@
     $('youtubeAuthState').textContent=googleAuth.token('youtube')?'接続済み: '+channel:googleAuth.isLinked('youtube')?'再認証が必要です'+(channel?'（'+channel+'）':''):'OAuth未接続。従来のAPIキー方式も利用できます。';
     const connections=googleAuth.services().map(s=>s==='youtube'?'YouTube: '+(channel||'チャンネル'):'Google Drive').join(' / ');
     const driveNeeds=googleAuth.isLinked('drive')&&!googleAuth.token('drive'),youtubeNeeds=googleAuth.isLinked('youtube')&&!googleAuth.token('youtube');
-    $('googleAccountState').textContent=googleError||(!valid?'Google認証が未設定です。':!driveOriginAllowed()?'Google認証はGitHub Pagesまたはlocalhostで利用できます。':!googleReady?'Google認証を読み込み中です。':driveNeeds&&youtubeNeeds?'Googleの再認証が必要です。ブランドチャンネルを選ぶと、Driveは続けて自動再接続を試します。':driveNeeds?'Driveの再認証が必要です。個人のGoogleアカウントを選んでください。':youtubeNeeds?'YouTubeの再認証が必要です。':connections?'連携中: '+connections:'YouTubeとDriveは個別に接続できます。');
+    $('googleAccountState').textContent=googleError||(!valid?'Google認証が未設定です。':!driveOriginAllowed()?'Google認証はGitHub Pagesまたはlocalhostで利用できます。':!googleReady?'Google認証を読み込み中です。':driveNeeds||youtubeNeeds?'Googleの再認証が必要です。':connections?'連携中: '+connections:'YouTubeとDriveは個別に接続できます。');
     updateSettingSummaries();
   }
   function youtubeCredential(){
@@ -597,11 +597,11 @@
       log($('driveState').textContent,'warn');
     }finally{driveBusy=false;setBusy(false);googleControls();}
   }
-  function authorizeGoogle(services,{force=false,singlePrompt=false,onGranted=null}={}){
+  function authorizeGoogle(services,{force=false,combined=false,onGranted=null}={}){
     if(busy||vaultBusy||driveBusy)return;
     driveBusy=true;googleError='';setBusy(false);
     let task;
-    try{task=googleAuth.authorize(services,{force,singlePrompt});}catch(e){driveBusy=false;googleError=e.message;googleControls();return;}
+    try{task=googleAuth.authorize(services,{force,combined});}catch(e){driveBusy=false;googleError='Google認証に失敗しました。';log(e.message,'warn');googleControls();return;}
     googleControls();
     void task.then(async granted=>{
       if(typeof onGranted==='function')onGranted(granted);
@@ -621,7 +621,7 @@
       if(granted.includes('youtube'))$('youtubeAuthState').textContent='YouTubeに接続しました。';
       log('Google認証を更新しました: '+granted.join('・'));
     }).catch(async e=>{
-      googleError=e.message;log(e.message,'warn');
+      googleError='Google認証に失敗しました。もう一度お試しください。';log(e.message,'warn');
       // A second browser popup can be blocked; a completed Drive grant must
       // still restore credentials even when YouTube authorization did not finish.
       if(googleAuth.token('drive')&&!driveClient?.accessToken){
@@ -636,17 +636,8 @@
     const linked=googleAuth.services();
     if(!linked.length)return;
     const driveLinked=linked.includes('drive'),youtubeLinked=linked.includes('youtube');
-    const driveMissing=driveLinked&&!googleAuth.token('drive'),youtubeMissing=youtubeLinked&&!googleAuth.token('youtube');
-    // When both linked services need renewal, keep the Brand Channel chooser
-    // visible for YouTube, then renew Drive silently with its remembered account.
-    if(driveMissing&&youtubeMissing){
-      authorizeGoogle(['youtube','drive'],{force:true,singlePrompt:true});return;
-    }
-    if(youtubeMissing){authorizeGoogle(['youtube'],{force:true});return;}
-    if(driveMissing){authorizeGoogle(['drive'],{force:true});return;}
-    // Manual refresh while both are still valid uses the same one-visible-prompt path.
     if(driveLinked&&youtubeLinked){
-      authorizeGoogle(['youtube','drive'],{force:true,singlePrompt:true});return;
+      authorizeGoogle(['youtube','drive'],{force:true,combined:true});return;
     }
     authorizeGoogle(youtubeLinked?['youtube']:['drive'],{force:true});
   }
