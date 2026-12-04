@@ -44,7 +44,7 @@ const results=[];
   }
   await page.route('https://**/*',async r=>{
    if(config.embeddedFirebase&&r.request().url().startsWith('https://www.gstatic.com/firebasejs/12.19.0/'))return r.fallback();
-   if(r.request().url().startsWith('https://accounts.google.com/gsi/client')&&config.httpEntry)return r.fulfill({contentType:'text/javascript',body:`globalThis.google={accounts:{oauth2:{initTokenClient:(opts)=>({callback:opts.callback,requestAccessToken(){setTimeout(()=>this.callback({access_token:'drive-token',expires_in:3600,scope:opts.scope}),0);}}),hasGrantedAllScopes:()=>true,revoke:(_token,cb)=>cb&&cb()}}};`});
+   if(r.request().url().startsWith('https://accounts.google.com/gsi/client')&&config.httpEntry)return r.fulfill({contentType:'text/javascript',body:`globalThis.__googleAuthRequests=[];globalThis.google={accounts:{oauth2:{initTokenClient:(opts)=>({callback:opts.callback,requestAccessToken(options={}){globalThis.__googleAuthRequests.push({scope:opts.scope,prompt:options.prompt||''});setTimeout(()=>this.callback({access_token:'drive-token',expires_in:3600,scope:opts.scope}),0);}}),hasGrantedAllScopes:()=>true,revoke:(_token,cb)=>cb&&cb()}}};`});
    if(r.request().url().startsWith('https://www.googleapis.com/oauth2/v3/userinfo'))return r.fulfill({contentType:'application/json',body:'{"email":"minkome-test@example.com"}'});
    if(r.request().url().startsWith('https://www.googleapis.com/drive/v3/')||r.request().url().startsWith('https://www.googleapis.com/upload/drive/v3/')){
     events.drive++;assert.equal(r.request().headers().authorization,'Bearer drive-token');const u=new URL(r.request().url()),method=r.request().method();
@@ -558,9 +558,15 @@ const results=[];
   await p.waitForFunction(()=>document.getElementById('youtubeAuthState').textContent.includes('接続済み'));
   assert.match(await p.locator('#youtubeAuthState').textContent(),/ブランド配信チャンネル/);
   assert.equal(x.events.drive,driveCallsBeforeYouTube);
+  const oauthBefore=await p.evaluate(()=>globalThis.__googleAuthRequests.length);
   await p.locator('#googleReauth').click();
-  // One application click must run YouTube followed by Drive's silent grant.
   await p.waitForFunction(()=>document.getElementById('driveState').textContent.includes('自動復元しました'));
+  const oauthAfter=await p.evaluate(()=>globalThis.__googleAuthRequests.slice());
+  assert.equal(oauthAfter.length,oauthBefore+1);
+  const combinedScopes=new Set(oauthAfter.at(-1).scope.split(' '));
+  assert.ok(combinedScopes.has('https://www.googleapis.com/auth/youtube.force-ssl'));
+  assert.ok(combinedScopes.has('https://www.googleapis.com/auth/drive.appdata'));
+  assert.equal(oauthAfter.at(-1).prompt,'select_account');
   assert.equal(await p.locator('#googleReauth').textContent(),'Googleに再接続');
   assert.equal(await p.evaluate(()=>sessionStorage.getItem('minkome-drive-reauth-pending-v1')),null);
   assert.equal(await p.locator('#apiKey').inputValue(),'fake.test-key');
