@@ -621,19 +621,18 @@
       if(granted.includes('youtube'))$('youtubeAuthState').textContent='YouTubeに接続しました。';
       log('Google認証を更新しました: '+granted.join('・'));
     }).catch(async e=>{
-      const failed=Array.isArray(e.failedServices)?e.failedServices:[];
+      const failed=Array.isArray(e.failedServices)?e.failedServices:[],completed=Array.isArray(e.completedServices)?e.completedServices:[];
       googleError=failed.length
         ? failed.map(s=>s==='youtube'?'YouTube':'Drive').join('・')+'の再認証に失敗しました。'
         : 'Google認証に失敗しました。';
       log(e.message,'warn');
-      // A second browser popup can be blocked; a completed Drive grant must
-      // still restore credentials even when YouTube authorization did not finish.
-      if(googleAuth.token('drive')&&!driveClient?.accessToken){
+      if(completed.includes('drive')&&googleAuth.token('drive')){
         try{
           const client=await configureDrive();client.accessToken=googleAuth.token('drive');
           await restoreDriveData({automatic:true});await refreshDriveStatus();
-        }catch(error){$('driveState').textContent='Driveの自動復元に失敗しました: '+(error.message||'詳細不明');}
+        }catch(error){$('driveState').textContent='Driveの自動復元に失敗しました。';log(error.message||'Drive自動復元失敗','warn');}
       }
+      if(completed.includes('youtube'))$('youtubeAuthState').textContent='YouTubeに接続しました。';
     }).finally(()=>{driveBusy=false;setBusy(false);googleControls();});
   }
   function reauthenticateGoogle(){
