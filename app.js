@@ -597,11 +597,11 @@
       log($('driveState').textContent,'warn');
     }finally{driveBusy=false;setBusy(false);googleControls();}
   }
-  function authorizeGoogle(services,{force=false,combined=false,onGranted=null}={}){
+  function authorizeGoogle(services,{force=false,sequential=false,onGranted=null}={}){
     if(busy||vaultBusy||driveBusy)return;
     driveBusy=true;googleError='';setBusy(false);
     let task;
-    try{task=googleAuth.authorize(services,{force,combined});}catch(e){driveBusy=false;googleError='Google認証に失敗しました。';log(e.message,'warn');googleControls();return;}
+    try{task=googleAuth.authorize(services,{force,sequential});}catch(e){driveBusy=false;googleError='Google認証に失敗しました。';log(e.message,'warn');googleControls();return;}
     googleControls();
     void task.then(async granted=>{
       if(typeof onGranted==='function')onGranted(granted);
@@ -621,7 +621,11 @@
       if(granted.includes('youtube'))$('youtubeAuthState').textContent='YouTubeに接続しました。';
       log('Google認証を更新しました: '+granted.join('・'));
     }).catch(async e=>{
-      googleError='Google認証に失敗しました。もう一度お試しください。';log(e.message,'warn');
+      const failed=Array.isArray(e.failedServices)?e.failedServices:[];
+      googleError=failed.length
+        ? failed.map(s=>s==='youtube'?'YouTube':'Drive').join('・')+'の再認証に失敗しました。'
+        : 'Google認証に失敗しました。';
+      log(e.message,'warn');
       // A second browser popup can be blocked; a completed Drive grant must
       // still restore credentials even when YouTube authorization did not finish.
       if(googleAuth.token('drive')&&!driveClient?.accessToken){
@@ -637,9 +641,9 @@
     if(!linked.length)return;
     const driveLinked=linked.includes('drive'),youtubeLinked=linked.includes('youtube');
     if(driveLinked&&youtubeLinked){
-      authorizeGoogle(['youtube','drive'],{force:true,combined:true});return;
+      authorizeGoogle(['drive','youtube'],{force:true,sequential:true});return;
     }
-    authorizeGoogle(youtubeLinked?['youtube']:['drive'],{force:true});
+    authorizeGoogle(driveLinked?['drive']:['youtube'],{force:true});
   }
   async function configureDrive(){
     if(!globalThis.LiveDriveSync)throw new C.AppError('Google Drive連携モジュールを読み込めませんでした。');
