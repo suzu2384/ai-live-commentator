@@ -83,6 +83,20 @@ test('sequential reconnect runs Drive then YouTube from one application action w
  assert.ok(auth.token('youtube'));assert.ok(auth.token('drive'));
  assert.notEqual(auth.token('youtube'),auth.token('drive'));
 });
+test('sequential reconnect continues to YouTube even when Drive renewal fails',async()=>{
+ const m=mock(),auth=new GoogleAuth(CLIENT);
+ await connectBoth(auth);
+ auth.tokens.youtube.expires=Date.now()-1;auth.tokens.drive.expires=Date.now()-1;
+ m.setEmailFailure(true);
+ let error;try{await auth.authorize(['drive','youtube'],{force:true,sequential:true});}catch(e){error=e;}
+ assert(error);
+ assert.deepEqual(error.failedServices,['drive']);
+ assert.deepEqual(error.completedServices,['youtube']);
+ assert.equal(m.requests.at(-2).scopes[0],SCOPES.drive);
+ assert.deepEqual(m.requests.at(-1).scopes,YOUTUBE_SCOPES);
+ assert.equal(auth.token('drive'),'');
+ assert.ok(auth.token('youtube'));
+});
 test('normal authorization skips valid tokens and renews only expired service',async()=>{
  const m=mock(),auth=new GoogleAuth(CLIENT);
  await connectBoth(auth);
