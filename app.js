@@ -76,7 +76,7 @@
   C.setEmbeddedRequest((payload,signal)=>embeddedAI.generate(payload,signal));
   const googleAuth=new LiveGoogleAuth.GoogleAuth(globalThis.MINKOME_GOOGLE_OAUTH_CLIENT_ID);
   let googleReady=!!globalThis.google?.accounts?.oauth2?.initTokenClient;
-  let googleError='';
+  let googleError='',googleAuthStep='';
   // Migrate away from the former two-click reauthorization state.
   try{sessionStorage.removeItem('minkome-drive-reauth-pending-v1');}catch{}
   let obsSourceFailurePending=false,obsSourceRecoveryReady=false;
@@ -561,7 +561,7 @@
     $('youtubeAuthState').textContent=googleAuth.token('youtube')?'接続済み: '+channel:googleAuth.isLinked('youtube')?'再認証が必要です'+(channel?'（'+channel+'）':''):'OAuth未接続。従来のAPIキー方式も利用できます。';
     const connections=googleAuth.services().map(s=>s==='youtube'?'YouTube: '+(channel||'チャンネル'):'Google Drive').join(' / ');
     const driveNeeds=googleAuth.isLinked('drive')&&!googleAuth.token('drive'),youtubeNeeds=googleAuth.isLinked('youtube')&&!googleAuth.token('youtube');
-    $('googleAccountState').textContent=googleError||(!valid?'Google認証が未設定です。':!driveOriginAllowed()?'Google認証はGitHub Pagesまたはlocalhostで利用できます。':!googleReady?'Google認証を読み込み中です。':driveNeeds||youtubeNeeds?'Googleの再認証が必要です。':connections?'連携中: '+connections:'YouTubeとDriveは個別に接続できます。');
+    $('googleAccountState').textContent=googleAuthStep||googleError||(!valid?'Google認証が未設定です。':!driveOriginAllowed()?'Google認証はGitHub Pagesまたはlocalhostで利用できます。':!googleReady?'Google認証を読み込み中です。':driveNeeds||youtubeNeeds?'Googleの再認証が必要です。':connections?'連携中: '+connections:'YouTubeとDriveは個別に接続できます。');
     updateSettingSummaries();
   }
   function youtubeCredential(){
@@ -597,11 +597,11 @@
       log($('driveState').textContent,'warn');
     }finally{driveBusy=false;setBusy(false);googleControls();}
   }
-  function authorizeGoogle(services,{force=false,sequential=false,onGranted=null}={}){
+  function authorizeGoogle(services,{force=false,sequential=false,chooseAccount=false,onGranted=null}={}){
     if(busy||vaultBusy||driveBusy)return;
-    driveBusy=true;googleError='';setBusy(false);
+    driveBusy=true;googleError='';googleAuthStep='';setBusy(false);
     let task;
-    try{task=googleAuth.authorize(services,{force,sequential});}catch(e){driveBusy=false;googleError='Google認証に失敗しました。';log(e.message,'warn');googleControls();return;}
+    try{task=googleAuth.authorize(services,{force,sequential,chooseAccount,onStep:service=>{googleAuthStep=(service==='youtube'?'YouTube':'Drive')+'を認証中…';googleControls();}});}catch(e){driveBusy=false;googleError='Google認証に失敗しました。';log(e.message,'warn');googleControls();return;}
     googleControls();
     void task.then(async granted=>{
       if(typeof onGranted==='function')onGranted(granted);
@@ -622,10 +622,10 @@
       log('Google認証を更新しました: '+granted.join('・'));
     }).catch(async e=>{
       const failed=Array.isArray(e.failedServices)?e.failedServices:[],completed=Array.isArray(e.completedServices)?e.completedServices:[];
-      googleError=failed.length
+      googleError=e.popupBlocked?'ポップアップを許可して再接続してください。':failed.length
         ? failed.map(s=>s==='youtube'?'YouTube':'Drive').join('・')+'の再認証に失敗しました。'
         : 'Google認証に失敗しました。';
-      log(e.message,'warn');
+      log(e.message,'warn');for(const cause of e.causes||[])log(cause.message,'warn');
       if(completed.includes('drive')&&googleAuth.token('drive')){
         try{
           const client=await configureDrive();client.accessToken=googleAuth.token('drive');
@@ -633,7 +633,7 @@
         }catch(error){$('driveState').textContent='Driveの自動復元に失敗しました。';log(error.message||'Drive自動復元失敗','warn');}
       }
       if(completed.includes('youtube'))$('youtubeAuthState').textContent='YouTubeに接続しました。';
-    }).finally(()=>{driveBusy=false;setBusy(false);googleControls();});
+    }).finally(()=>{googleAuthStep='';driveBusy=false;setBusy(false);googleControls();});
   }
   function reauthenticateGoogle(){
     const linked=googleAuth.services();
@@ -1511,7 +1511,7 @@ body{box-sizing:border-box;padding:30px 10px 52px;display:flex;align-items:${ver
   $('importSettings').addEventListener('click',()=>{$('importSettingsFile').click();});
   $('importSettingsFile').addEventListener('change',async e=>{const file=e.target.files?.[0];e.target.value='';try{await importSettingsFile(file);}catch(error){$('saveState').textContent=error.message||'設定のインポートに失敗しました。';log(error.message||'設定のインポートに失敗しました。','warn');}});
   $('driveConnect').addEventListener('click',()=>authorizeGoogle(['drive'],{
-    force:googleAuth.isLinked('drive')
+    force:googleAuth.isLinked('drive'),chooseAccount:true
   }));
   $('youtubeConnect').addEventListener('click',()=>authorizeGoogle(['youtube']));
   $('googleReauth').addEventListener('click',reauthenticateGoogle);
