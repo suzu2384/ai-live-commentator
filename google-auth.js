@@ -135,7 +135,7 @@
    try{
     for(const service of needed){
      try{
-      await this.authorizeService(service);
+      await this.authorizeService(service,{interactive:sequential||force});
       completed.push(service);
      }catch(error){
       failed.push({service,error});
@@ -154,7 +154,7 @@
     return completed;
    }finally{this.pending=false;}
   }
-  authorizeService(service){
+  authorizeService(service,{interactive=false}={}){
    const oauth=root.google?.accounts?.oauth2;
    if(!oauth?.initTokenClient)throw Error('Google認証ライブラリを読み込めませんでした。');
    return new Promise((resolve,reject)=>{
@@ -197,8 +197,9 @@
       },
       error_callback:error=>fail(Error(error?.type==='popup_closed'?'Google認証画面を閉じました。':'Googleの認証画面を開けませんでした。ポップアップを許可し、再度接続してください。'))
      });
-     // Select Brand Channel explicitly; a Brand Channel email is not a login hint.
-     client.requestAccessToken({prompt:service==='youtube'||!preferred?'select_account':''});
+     // Explicit reconnects always show the account chooser. Drive and YouTube
+     // are separate identities here, so sequential reconnect asks for each in turn.
+     client.requestAccessToken({prompt:interactive||service==='youtube'||!preferred?'select_account':''});
     }catch(e){fail(e);}
    });
   }
