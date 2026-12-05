@@ -50,7 +50,7 @@
  const valid=id=>/^\d+-[A-Za-z0-9_-]+\.apps\.googleusercontent\.com$/.test(String(id||'').trim());
  class GoogleAuth{
   constructor(clientId){
-   this.clientId=String(clientId||'').trim();this.tokens={drive:null,youtube:null};this.pending=false;this.channel=null;
+   this.clientId=String(clientId||'').trim();this.tokens={drive:null,youtube:null};this.pending=false;this.channel=null;this.requireChooser=new Set();
    try{
     const linked=JSON.parse(root.localStorage?.getItem(LINKED)||'{}');
     this.linked={drive:linked?.drive===true,youtube:linked?.youtube===true};
@@ -117,13 +117,13 @@
   }
   disconnect(service){
    if(!SCOPES[service])throw Error('不明なGoogleサービスです。');
-   this.linked[service]=false;this.tokens[service]=null;
+   this.linked[service]=false;this.tokens[service]=null;this.requireChooser.delete(service);
    if(service==='youtube')this.channel=null;
    forgetAccount(this.clientId,service);
    if(!this.services().length)this.setKeepConnected(false);
    this.save();this.saveTokens();
   }
-  async authorize(names,{force=false,sequential=false}={}){
+  async authorize(names,{force=false,sequential=false,chooseAccount=false,onStep=null}={}){
    const selected=[...new Set(names)];
    if(!selected.length||selected.some(s=>!SCOPES[s]))throw Error('認証対象がありません。');
    if(!valid(this.clientId))throw Error('GitHubのGOOGLE_OAUTH_CLIENT_IDを設定してください。');
@@ -135,7 +135,8 @@
    try{
     for(const service of needed){
      try{
-      await this.authorizeService(service,{interactive:sequential||force});
+      if(typeof onStep==='function')onStep(service);
+      await this.authorizeService(service,{interactive:chooseAccount||!this.linked[service]||this.requireChooser.has(service)});
       completed.push(service);
      }catch(error){
       failed.push({service,error});
@@ -148,6 +149,7 @@
      const error=Error(names+'の再認証に失敗しました。');
      error.failedServices=failed.map(x=>x.service);
      error.causes=failed.map(x=>x.error);
+     error.popupBlocked=failed.some(x=>x.error?.code==='POPUP_BLOCKED');
      error.completedServices=completed;
      throw error;
     }
@@ -159,7 +161,7 @@
    if(!oauth?.initTokenClient)throw Error('Google認証ライブラリを読み込めませんでした。');
    return new Promise((resolve,reject)=>{
     let settled=false;
-    const fail=e=>{if(settled)return;settled=true;reject(e);};
+    const fail=e=>{if(settled)return;settled=true;if(e?.code!=='POPUP_BLOCKED'&&e?.code!=='POPUP_CLOSED')this.requireChooser.add(service);reject(e);};
     const succeed=()=>{if(settled)return;settled=true;resolve(service);};
     try{
      const preferred=preferredAccount(this.clientId,service);
@@ -189,17 +191,20 @@
          // Require a real Drive login before saving the token.
          const email=await accountForToken(response.access_token);
          if(!email)throw Error('Google Driveのアカウントを確認できませんでした。ブランドチャンネルではなく通常のGoogleアカウントを選択してください。');
+         if(!interactive&&preferred&&preferred.toLowerCase()!==email.toLowerCase())throw Error('前回と同じDriveアカウントを選択してください。');
          rememberAccount(this.clientId,service,email);
         }
+        this.requireChooser.delete(service);
         this.linked[service]=true;this.tokens[service]={value:response.access_token,expires};
         this.save();this.saveTokens();succeed();
        }catch(e){fail(e);}
       },
-      error_callback:error=>fail(Error(error?.type==='popup_closed'?'Google認証画面を閉じました。':'Googleの認証画面を開けませんでした。ポップアップを許可し、再度接続してください。'))
+      error_callback:error=>{const closed=error?.type==='popup_closed',blocked=error?.type==='popup_failed_to_open';const e=Error(closed?'Google認証画面を閉じました。':blocked?'ポップアップがブロックされました。':'Google認証画面を開けませんでした。');e.code=closed?'POPUP_CLOSED':blocked?'POPUP_BLOCKED':'POPUP_ERROR';fail(e);}
      });
-     // Explicit reconnects always show the account chooser. Drive and YouTube
-     // are separate identities here, so sequential reconnect asks for each in turn.
-     client.requestAccessToken({prompt:interactive||service==='youtube'||!preferred?'select_account':''});
+     // Reuse the Google session for a linked service. Verify the channel/Drive
+     // identity before storing any token. A failed identity check forces a chooser
+     // on the next user action; popup blocking is not an identity failure.
+     client.requestAccessToken({prompt:interactive?'select_account':''});
     }catch(e){fail(e);}
    });
   }
