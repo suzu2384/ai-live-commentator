@@ -639,6 +639,12 @@
     const linked=googleAuth.services();
     if(!linked.length)return;
     const driveLinked=linked.includes('drive'),youtubeLinked=linked.includes('youtube');
+    const driveMissing=driveLinked&&!googleAuth.token('drive'),youtubeMissing=youtubeLinked&&!googleAuth.token('youtube');
+    if(driveMissing&&youtubeMissing){
+      authorizeGoogle(['drive','youtube'],{force:true,sequential:true});return;
+    }
+    if(driveMissing){authorizeGoogle(['drive'],{force:true});return;}
+    if(youtubeMissing){authorizeGoogle(['youtube'],{force:true});return;}
     if(driveLinked&&youtubeLinked){
       authorizeGoogle(['drive','youtube'],{force:true,sequential:true});return;
     }
