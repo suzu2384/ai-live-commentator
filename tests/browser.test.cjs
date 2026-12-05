@@ -564,6 +564,7 @@ const results=[];
   const oauthAfter=await p.evaluate(()=>globalThis.__googleAuthRequests.slice());
   assert.equal(oauthAfter.length,oauthBefore+2);
   assert.equal(oauthAfter[oauthBefore].scope,'https://www.googleapis.com/auth/drive.appdata');
+  assert.equal(oauthAfter[oauthBefore].prompt,'select_account');
   assert.equal(oauthAfter[oauthBefore+1].scope,'https://www.googleapis.com/auth/youtube.force-ssl');
   assert.equal(oauthAfter[oauthBefore+1].prompt,'select_account');
   assert.equal(await p.locator('#googleReauth').textContent(),'Googleに再接続');
