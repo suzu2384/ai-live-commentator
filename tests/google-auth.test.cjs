@@ -56,7 +56,7 @@ test('account hint prevents repetitive account selection, even on explicit recon
  await connectBoth(auth);
  const token=auth.token('youtube');
  // Multi-service requests remain blocked unless the caller explicitly selects
- // the reconnect-only singlePrompt path.
+ // the reconnect-only sequential path.
  await assert.rejects(auth.authorize(['drive','youtube'],{force:true}),/共通再接続/);
  await auth.authorize(['youtube'],{force:true});
  await auth.authorize(['drive'],{force:true});
@@ -67,22 +67,21 @@ test('account hint prevents repetitive account selection, even on explicit recon
  assert.notEqual(auth.token('youtube'),token);
  assert.notEqual(auth.token('youtube'),auth.token('drive'));
 });
-test('combined reconnect obtains Drive and YouTube scopes in one OAuth request',async()=>{
+test('sequential reconnect runs Drive then YouTube from one application action while keeping separate tokens',async()=>{
  const m=mock(),auth=new GoogleAuth(CLIENT);
  await connectBoth(auth);
  auth.tokens.youtube.expires=Date.now()-1;auth.tokens.drive.expires=Date.now()-1;
  const before=m.requests.length;
- const granted=await auth.authorize(['youtube','drive'],{force:true,combined:true});
- assert.deepEqual(granted,['youtube','drive']);
- assert.equal(m.requests.length,before+1);
- assert.deepEqual(new Set(m.requests.at(-1).scopes),new Set([...YOUTUBE_SCOPES,SCOPES.drive]));
- assert.equal(m.requests.at(-1).prompt,'select_account');
- assert.equal(m.requests.at(-1).login_hint,'');
+ const granted=await auth.authorize(['drive','youtube'],{force:true,sequential:true});
+ assert.deepEqual(granted,['drive','youtube']);
+ assert.equal(m.requests.length,before+2);
+ assert.deepEqual(m.requests[before].scopes,[SCOPES.drive]);
+ assert.equal(m.requests[before].login_hint,'storage@example.com');
+ assert.deepEqual(m.requests[before+1].scopes,YOUTUBE_SCOPES);
+ assert.equal(m.requests[before+1].prompt,'select_account');
+ assert.equal(m.requests[before+1].login_hint,'');
  assert.ok(auth.token('youtube'));assert.ok(auth.token('drive'));
- assert.equal(auth.token('youtube'),auth.token('drive'));
- assert.equal(preferredAccount(CLIENT,'drive'),'storage@example.com');
- assert.ok(m.calls.some(url=>url.includes('/youtube/v3/channels')));
- assert.ok(m.calls.some(url=>url.includes('/drive/v3/about')));
+ assert.notEqual(auth.token('youtube'),auth.token('drive'));
 });
 test('normal authorization skips valid tokens and renews only expired service',async()=>{
  const m=mock(),auth=new GoogleAuth(CLIENT);
