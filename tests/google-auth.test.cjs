@@ -76,6 +76,7 @@ test('sequential reconnect runs Drive then YouTube from one application action w
  assert.deepEqual(granted,['drive','youtube']);
  assert.equal(m.requests.length,before+2);
  assert.deepEqual(m.requests[before].scopes,[SCOPES.drive]);
+ assert.equal(m.requests[before].prompt,'select_account');
  assert.equal(m.requests[before].login_hint,'storage@example.com');
  assert.deepEqual(m.requests[before+1].scopes,YOUTUBE_SCOPES);
  assert.equal(m.requests[before+1].prompt,'select_account');
